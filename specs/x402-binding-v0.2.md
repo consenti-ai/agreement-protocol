@@ -1,6 +1,7 @@
 # Consenti x402 Binding v0.2
 
-**Status:** Draft proposal. **Not implemented.** Every MUST in this document is a proposed rule, not a description of running code.
+**Status:** Draft proposal. **Not implemented in the reference verifier.** Every MUST in this document is a proposed rule, not a description of running code. A demo implementation with simulated settlement exists (§12).
+**Revised:** 29 November 2026. The payment nonce now also commits to the authority evidence (§6), which lets a settled payment stand in for the anchor at core Level 1A step 8 (§9).
 **Binding ID:** `consenti/x402-binding/v0.2`
 **Requires:** [Consenti Authority to Accept Terms v0.3](./authority-to-accept-terms-v0.3.md), with the core amendment in §11
 **Carries:** x402 v2 (Linux Foundation). Object and field names follow x402 v2.
@@ -21,6 +22,7 @@
 | Implied the seller checks `aggregate_cap` | States that the seller cannot, and who can (§7.3) |
 | Open question on where `payment_accounts` belongs | Closed: it is defined in core v0.3 §4.2 |
 | Nonce domain `consenti/x402-binding/v0.1` | `consenti/x402-binding/v0.2` (§6). Nothing was implemented under v0.1, so no records are affected. |
+| Nonce committed to the agreement hash only | Nonce also commits to the authority evidence (§6). Added 29 November 2026; the only records made under the earlier formula are throwaway demo runs with simulated settlement. |
 
 ---
 
@@ -86,6 +88,7 @@ The seller publishes `terms_hash`, not `agreement_hash`. The agreement hash cove
       "binding": "consenti/x402-binding/v0.2",
       "acceptance": { "…": "acceptance record, authority object included (core §7)" },
       "agreement_hash": "sha256:…",
+      "authority_commitment": "sha256:…",
       "payment_seq": 0,
       "grant": {
         "source_type": "w3c_vc",
@@ -153,9 +156,9 @@ Before settling, the seller runs:
 
 1. **Terms.** The acceptance record's `terms_hash` equals the one the seller published (§2.3).
 2. **Level.** Determine the commitment value (§7.1), find the band (§3.2), and confirm the acceptance record's `authority.status` meets it.
-3. **Authority**, at `granted_only` and above: core Level 1A steps 1, 3, 4, 5, 6 and 7, with the commitment window ending at the seller's check time. Step 2's trusted time does not yet exist (settlement will supply it) and step 8's anchor does not yet exist; both are skipped here and run at later verification.
+3. **Authority**, at `granted_only` and above: core Level 1A steps 1, 3, 4, 5, 6 and 7, with the commitment window ending at the seller's check time. Step 2's trusted time does not yet exist (settlement will supply it), so it is run at later verification. Step 8 is met in this binding by the nonce: the seller recomputes `authority_commitment` from the `authority` object in the record it received and uses that value in step 5 below.
 4. **Payment account**, at `granted_only` and above: the payer is in the grant's `payment_accounts` on the payment's network (§5).
-5. **Nonce.** The payload's ERC-3009 nonce equals the value derived under §6.
+5. **Nonce.** The payload's ERC-3009 nonce equals the value derived under §6 from the record's `agreement_hash` and from the `authority_commitment` the seller recomputed. The seller MUST NOT take either value from the payload's own fields.
 6. **Payment terms.** Payee, asset, network and amount (§6.1, §7).
 
 ### 4.2 Results and the `unknown` policy
@@ -183,6 +186,7 @@ The seller SHOULD return, in the `consenti` extension of its settlement response
 {
   "seller_check": {
     "agreement_hash": "sha256:…",
+    "authority_commitment": "sha256:…",
     "result": "pass",
     "steps": { "terms": "pass", "level": "pass", "authority": "pass", "scope": "unknown",
                "revocation": "pass", "payment_account": "pass", "nonce": "pass", "payment_terms": "pass" },
@@ -238,12 +242,16 @@ The chain of evidence: the principal signs the grant, which names the agent's si
 In the x402 `exact` scheme on EVM, the payment is an ERC-3009 `transferWithAuthorization`. Its 32-byte `nonce` is chosen and signed by the payer, and the token contract records it on-chain in `AuthorizationUsed(authorizer, nonce)`. This binding fixes how the nonce is chosen:
 
 ```
-nonce = SHA-256( "consenti/x402-binding/v0.2" || agreement_hash || nonce_salt || uint64_be(payment_seq) )
+nonce = SHA-256( "consenti/x402-binding/v0.2" || agreement_hash || authority_commitment || nonce_salt || uint64_be(payment_seq) )
 ```
 
 - `agreement_hash` is the raw 32-byte hash. `payment_seq` starts at 0 and increments for each payment under the same agreement, keeping nonces unique per authorizer as ERC-3009 requires.
+- `authority_commitment` is the raw 32-byte SHA-256 of the RFC 8785 canonical form of the record's `authority` object, the same value core §8 places on the anchor. Where the record carries no `authority` object (a human acceptance under Signature Routing), 32 zero bytes are used.
+- The `authority` object MUST be final before the payment is signed. An approval obtained afterwards cannot be attached without changing the nonce.
 - `nonce_salt` MUST be at least 16 random bytes chosen by the buyer, carried base64url-encoded in the payload extension and in the parties' private records, and hashed as raw bytes. Verifiers MUST reject a missing or short salt. The agreement hash is public on the anchor, so without a salt anyone reading the chain could link the anchor to the payer's wallet.
 - A verifier recomputes the nonce, finds the settlement transaction, and confirms it succeeded.
+
+**Why the authority term is there.** Core §7 excludes `authority` from `agreement_hash`, because an approval binds to that hash and cannot be inside it. A nonce built from `agreement_hash` alone would therefore fix the acceptance and leave the authority evidence replaceable after the fact: a party could later present the same record with a different grant reference or status, and the settlement would still match. Outside x402 the anchor's `authority_commitment` prevents this (core §8, Level 1A step 8). Inside x402 this binding's purpose is to make a separate anchor unnecessary, so the nonce has to carry the same commitment.
 
 ### 6.1 What the nonce does not bind
 
@@ -261,7 +269,7 @@ This binding registers a trusted-time source under core §9.2:
 |---|---|
 | `x402_settlement` | The block time of a successful settlement transaction whose ERC-3009 nonce equals the value recomputed under §6 for the agreement in hand |
 
-The time is set by the chain, not the agent, and is bound to `agreement_hash` by the nonce. It closes the commitment window seconds after acceptance, which resolves almost every revocation-ordering dispute in an x402 flow without a separate anchoring step. Verifiers MUST derive it from the transaction themselves.
+The time is set by the chain, not the agent, and is bound to `agreement_hash` and to the authority evidence by the nonce. It closes the commitment window seconds after acceptance, which resolves almost every revocation-ordering dispute in an x402 flow without a separate anchoring step. Verifiers MUST derive it from the transaction themselves.
 
 ### 6.3 Limits
 
@@ -317,10 +325,10 @@ When the commitment value exceeds the grant's `requires_approval_above`, or the 
 A verifier holding an x402-bound record later runs:
 
 1. Confirm the acceptance record's `terms_hash` matches the seller's published terms.
-2. Recompute the nonce and locate the successful settlement (§6).
+2. Recompute `authority_commitment` from the record's `authority` object, recompute the nonce, and locate the successful settlement (§6). A match shows that the settled payment was made under this acceptance record with this authority evidence.
 3. Confirm payee, asset, network and amount (§6.1, §7).
 4. Use the settlement block time as an `x402_settlement` trusted time (§6.2).
-5. At `granted_only` and above: run core Level 1A in full, all eight steps, with that trusted time, and confirm the payer is in `payment_accounts` (§5), or verify the ERC-7710 redemption where that is the binding.
+5. At `granted_only` and above: run core Level 1A in full with that trusted time. Step 8 is met by the nonce match in step 2, which takes the place of comparing against an anchor's `authority_commitment`; where the record is also anchored, the anchor is checked as well. Then confirm the payer is in `payment_accounts` (§5), or verify the ERC-7710 redemption where that is the binding.
 6. Where a seller check record (§4.3) is present, verify its signature and report which `unknown` results the seller accepted.
 
 Results are reported per core §10: `valid`, `invalid` or `unknown` for authority (or "not asserted" at the `unauthorized` level), plus **bound** or **unbound** for the payment. A verifier MUST NOT treat a seller check record as a substitute for its own Level 1A run; the seller checked against its own clock, the verifier checks against trusted time, and the two can differ.
@@ -349,9 +357,9 @@ A facilitator runs verify and settle, and is a natural place to check bindings. 
 
 ---
 
-## 11. Core Amendment Required
+## 11. Core Amendments Required
 
-This binding depends on one addition to core v0.3 §4.2, the `accept_terms` object:
+This binding depends on two changes to core v0.3. The first is an addition to §4.2, the `accept_terms` object:
 
 | Field | Required | Description |
 |---|---|---|
@@ -361,11 +369,13 @@ Attenuation (core §4.4): a derived object's `asset_valuation` MUST be a subset 
 
 `payment_accounts`, which v0.1 listed as possibly belonging only to the binding, stays where core v0.3 §4.2 already defines it.
 
+The second is to core §10.1, step 8. As written it compares the `authority` object with the anchor's `authority_commitment` and has no other form. It should read: *check the anchor, or a commitment to the `authority` object registered by a binding document*. This binding registers the nonce of §6 as such a commitment, in the same way §6.2 registers a trusted-time source under core §9.2.
+
 ---
 
 ## 12. Implementation Status
 
-Nothing in this document is implemented. Dependencies, in order:
+Nothing in this document is implemented in the reference verifier. The stack demo (`consenti-ai/agentic-trust-stack-demo`) implements the extension objects, the nonce derivation and the seller check, with settlement simulated and the native credential as the only authority source. Dependencies for a real implementation, in order:
 
 1. Core v0.3 VC mapping and Level 1A for that source. (Core today implements Level 1A for `consenti_native` only.)
 2. The `asset_valuation` core amendment (§11).
