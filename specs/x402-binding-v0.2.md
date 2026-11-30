@@ -1,6 +1,6 @@
 # Consenti x402 Binding v0.2
 
-**Status:** Draft proposal. **Not implemented in the reference verifier.** Every MUST in this document is a proposed rule, not a description of running code. A demo implementation with simulated settlement exists (§12).
+**Status:** Draft proposal. **Not implemented in the reference verifier, except the nonce derivation of §6 and the `x402_settlement` trusted-time source of §6.2.** Every other MUST in this document is a proposed rule, not a description of running code. A demo implementation with simulated settlement exists (§12).
 **Revised:** 29 November 2026. The payment nonce now also commits to the authority evidence (§6), which lets a settled payment stand in for the anchor at core Level 1A step 8 (§9).
 **Binding ID:** `consenti/x402-binding/v0.2`
 **Requires:** [Consenti Authority to Accept Terms v0.3](./authority-to-accept-terms-v0.3.md), with the core amendment in §11
@@ -375,7 +375,7 @@ The second is to core §10.1, step 8. As written it compares the `authority` obj
 
 ## 12. Implementation Status
 
-Nothing in this document is implemented in the reference verifier. The stack demo (`consenti-ai/agentic-trust-stack-demo`) implements the extension objects, the nonce derivation and the seller check, with settlement simulated and the native credential as the only authority source. Dependencies for a real implementation, in order:
+The reference verifier implements the nonce derivation of §6 (`computeX402Nonce`) and accepts a settlement located by that nonce as an `x402_settlement` trusted time and as the step 8 commitment. Reading a settlement from a chain is left to a provider the caller supplies. Nothing else in this document is implemented there. The stack demo (`consenti-ai/agentic-trust-stack-demo`) implements the extension objects, the nonce derivation and the seller check, with settlement simulated and the native credential as the only authority source. Dependencies for a real implementation, in order:
 
 1. Core v0.3 VC mapping and Level 1A for that source. (Core today implements Level 1A for `consenti_native` only.)
 2. The `asset_valuation` core amendment (§11).

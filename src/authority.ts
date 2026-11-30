@@ -11,12 +11,13 @@
  *        never trusted alone; the delegation must hold through a trusted time
  *        bound to agreement_hash, or through verification time without one
  *
- * Not yet implemented here (Level 1A steps 5-7, tracked separately):
- *   scope evaluation, Authorization Event verification, and recomputation of
- *   the anchor's authority_commitment. Nothing in this module, used alone,
- *   establishes that a commitment was AUTHORIZED. It establishes that a
- *   delegation was valid at commitment time and that the delegated agent
- *   signed the agreement.
+ * Not implemented in this module: scope evaluation, approval verification and
+ * the check of the commitment to the authority object. Those, and the full
+ * eight-step Level 1A procedure of Authority to Accept Terms v0.3, are in
+ * level1a.ts (verifyLevel1A), which builds on the primitives here. Nothing in
+ * this module, used alone, establishes that a commitment was AUTHORIZED. It
+ * establishes that a delegation was valid at commitment time and that the
+ * delegated agent signed the agreement.
  *
  * Design rule throughout: fail closed. Anything this verifier cannot check is
  * reported as unverified or unknown, never as valid.
@@ -73,7 +74,8 @@ export interface DelegationCredential {
     /** CAIP-10 accounts the agent pays from (§17.4). Not yet checked by this verifier. */
     payment_accounts?: string[];
   };
-  scope: DelegationScope;
+  /** v0.2 scope, or a v0.3 `accept_terms` object (Authority v0.3, Appendix A). */
+  scope: DelegationScope | (Record<string, unknown> & { type: 'accept_terms'; counterparties: string[] });
   chain_binding?: { standard: string; delegation_hash: string; chain: string };
   issued_at: string;
   expires_at: string;
@@ -729,8 +731,12 @@ export async function verifyDelegationCredential(
   ];
   for (const [v, name] of required) if (!v) errors.push(`Credential is missing required field ${name}.`);
   if (credential?.scope) {
-    if (!Array.isArray(credential.scope.actions) || credential.scope.actions.length === 0) {
-      errors.push('scope.actions must be a non-empty list; unbounded grants use an explicit "*".');
+    // v0.2 scopes list `actions`; a v0.3 accept_terms object lists `terms_classes`.
+    const scopeObj = credential.scope as unknown as Record<string, unknown>;
+    const kinds = scopeObj.type === 'accept_terms' ? scopeObj.terms_classes : scopeObj.actions;
+    const kindsName = scopeObj.type === 'accept_terms' ? 'terms_classes' : 'actions';
+    if (!Array.isArray(kinds) || kinds.length === 0) {
+      errors.push(`scope.${kindsName} must be a non-empty list; unbounded grants use an explicit "*".`);
     }
     if (!Array.isArray(credential.scope.counterparties) || credential.scope.counterparties.length === 0) {
       errors.push('scope.counterparties must be a non-empty list; unbounded grants use an explicit "*".');
