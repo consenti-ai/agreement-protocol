@@ -522,7 +522,7 @@ The window can only be evaluated if the source can say whether the grant was rev
 5. **Bind signature to authority.** The agreement signature verifies against the agent key named in the grant (R2). Without this step a verifier holds two unrelated documents.
 6. **Evaluate scope.** The agreement against `accept_terms`: counterparty, terms class, `max_value`, `prohibited_clauses`, under the named vocabulary, and against ancestors under §4.4. For a per-agreement grant (AAuth Route 1), check the disclosed proposal against its hash and match its terms and value against the agreement.
 7. **Verify the approval** where present: signature, `agreement_hash` or accepted `terms_hash` match (§6.4), grant reference match, and its issuance and expiry evaluated against the window (§9.4).
-8. **Check the anchor.** Recompute the `authority` object hash and compare with `authority_commitment`.
+8. **Check the commitment to the authority object.** Recompute the `authority` object hash and compare it with the anchor's `authority_commitment`, or with a commitment to that object registered by a binding document. The x402 binding registers its payment nonce as one. Without this step the `authority` object, which `agreement_hash` excludes (§7), could be replaced after the fact.
 
 Each step returns `pass`, `fail`, or `unknown`. Level 1A returns `valid` only if every step passes, `invalid` if any step fails, and `unknown` otherwise. A verifier MUST NOT report `valid` by default when a step could not be completed, and SHOULD report which step was `unknown` and why.
 
