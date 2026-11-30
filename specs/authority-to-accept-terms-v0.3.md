@@ -3,7 +3,7 @@
 ### Vocabulary, Verification, and Mappings to Existing Authorization Standards
 
 **Status:** Draft. Supersedes *Consenti Delegation & Principal Authorization Extension v0.2*. Section 17 states what is implemented and what is not.
-**Revised:** 19 November 2026, adding the AAuth mapping (§5.2). 27 November 2026, adding `asset_valuation` (§4.2, §4.4) for the x402 Binding v0.2.
+**Revised:** 19 November 2026, adding the AAuth mapping (§5.2). 27 November 2026, adding `asset_valuation` (§4.2, §4.4) for the x402 Binding v0.2. 30 November 2026, with the reference implementation of Level 1A: approval timing (§9.4, §10.1 step 7), the hash definition for `grant_hash` and `event_hash` (§7), records that assert no authority (§10.1), the agent-key rule (§15), and the implementation status (§17).
 **Protocol ID:** `consenti/authority/v0.3`
 **Extends:** [Discovery Spec v0.1](./well-known-agreements-spec.md) · [Privacy Architecture v0.1](./agreement-privacy-architecture.md) · Agreement Schema v0.1
 **Companion document:** [Consenti x402 Binding v0.2](./x402-binding-v0.2.md) (draft, not implemented; supersedes [v0.1](./x402-binding-v0.1.md))
@@ -428,6 +428,8 @@ A source-native approval MAY stand in for an Approval Event if it is signed by t
 
 (`delegated_only` from v0.2 is read as `granted_only`.)
 
+For sources that are JSON documents, `grant_hash` and `event_hash` are the SHA-256 of the RFC 8785 canonical form of the complete artifact, signature included. Other sources define their own hash in their mapping (§5.2).
+
 Rules carried from v0.2:
 
 - `authority` is excluded from `agreement_hash`, because the approval binds to that hash. Records carrying `authority` MUST list it in `canonicalization.excluded_fields`; verifiers MUST reject records that do not.
@@ -482,13 +484,16 @@ A record asserting a time after its own trusted time is malformed and fails.
 
 | Boundary position | Step result |
 |---|---|
-| Grant issued before the window starts, expiry after it ends, no revocation before or inside it, approval (if any) issued before it starts and unexpired at its end | `pass` |
+| Grant issued before the window starts, expiry after it ends, no revocation before or inside it, approval (if any) given before the window ends and unexpired at its end | `pass` |
+| Approval dated after the window ends, or expired before it starts | `fail` |
 | Grant expired, or revoked prospectively, before the window starts | `fail` |
 | Grant issued after the window ends | `fail` |
 | Any boundary inside the window | `unknown` |
 | Any boundary within the ambiguity margin of either end of the window (verifier parameter, default one second) | `unknown` |
 
 Where several revocations name one grant, the earliest governs.
+
+**Why an approval is measured against the window's end.** An approval binds `agreement_hash`, and that hash covers the asserted time. An approval therefore cannot exist before the record does, and in the ordinary case its time falls inside the window. Requiring it to precede the window would make every approved record `unknown`. What fixes the order is step 8 of §10.1: the commitment to the `authority` object covers the approval's `event_hash`, so the record as committed did not exist before the approval was given. The approval's own time is therefore checked only against the window's end (an approval dated after the trusted time that commits to it fails), and its expiry is treated like any other boundary. Where step 8 does not pass, the result is `unknown` on that step's account.
 
 **Why backdating cannot help.** When every boundary falls outside the window, the result is the same wherever in the window the commitment actually happened. An agent that backdates within the window changes nothing. An agent that backdates to before the window's true start widens the window, which can only pull more boundaries inside it and turn a `pass` into `unknown`.
 
@@ -526,10 +531,14 @@ The window can only be evaluated if the source can say whether the grant was rev
 4. **Check revocation over the window** (§9.4) by the source's R5 mechanism.
 5. **Bind signature to authority.** The agreement signature verifies against the agent key named in the grant (R2). Without this step a verifier holds two unrelated documents.
 6. **Evaluate scope.** The agreement against `accept_terms`: counterparty, terms class, `max_value`, `prohibited_clauses`, under the named vocabulary, and against ancestors under §4.4. For a per-agreement grant (AAuth Route 1), check the disclosed proposal against its hash and match its terms and value against the agreement.
-7. **Verify the approval** where present: signature, `agreement_hash` or accepted `terms_hash` match (§6.4), grant reference match, and its issuance and expiry evaluated against the window (§9.4).
+7. **Verify the approval** where present: signature, `event_hash` match, `agreement_hash` or accepted `terms_hash` match (§6.4), grant reference match, a decision of `approved`, and its time and expiry evaluated against the window (§9.4). Where no approval is present and the commitment exceeds `requires_approval_above`, the step fails; where the commitment's value cannot be compared with that threshold, it is `unknown`.
 8. **Check the commitment to the authority object.** Recompute the `authority` object hash and compare it with the anchor's `authority_commitment`, or with a commitment to that object registered by a binding document. The x402 binding registers its payment nonce as one. Without this step the `authority` object, which `agreement_hash` excludes (§7), could be replaced after the fact.
 
 Each step returns `pass`, `fail`, or `unknown`. Level 1A returns `valid` only if every step passes, `invalid` if any step fails, and `unknown` otherwise. A verifier MUST NOT report `valid` by default when a step could not be completed, and SHOULD report which step was `unknown` and why.
+
+A record with no `authority` object, or with status `unauthorized`, asserts no authority. Level 1A has nothing to verify in it and a verifier SHOULD report that as its own outcome rather than as `invalid`: the record is a valid commitment by the agent on its own account (§7).
+
+The value, terms class and clauses of a commitment are not in the acceptance record. A verifier takes them from the terms document, after checking that document against `terms_hash`, and reports the scope step as `unknown` for any of them it does not have. `aggregate_cap` cannot be evaluated from one record and is outside step 6; a verifier SHOULD say that it was not evaluated.
 
 ### 10.2 Disclosure
 
@@ -678,6 +687,8 @@ None of this is self-executing. The record is evidence an adjudicator can verify
 
 **Key ownership.** A signature proves nothing if the signer chose the key. For DID principals the signing key MUST be a verification method of the principal's DID. For other identifiers, verifiers MUST establish ownership out of band and fail closed if they cannot. A server that signs for the principal (an AAuth PS) meets this rule only if its key is published under the principal's own DID or domain. An AAuth AS in a four-party deployment is the counterparty's server and never meets it.
 
+**Agent keys in the principal's DID document.** Appendix A lets a principal publish an agent's key as a verification method of its own DID. Under the rule above that key would then count as the principal's, and an agent could sign its own grant, approval or revocation list. A grant, approval or revocation list signed with the agent key the grant names MUST fail. This stops a single agent. It does not stop one of a principal's agents signing for another; principals SHOULD list grant-signing keys under a verification relationship that agent keys are not given, and verifiers that resolve DID documents SHOULD require it. The reference verifier enforces only the first rule.
+
 **Server compromise.** Where a server signs grants or approvals for the principal, compromise of that server's key forges authority for every principal it serves. Scope and expiry cap the damage; per-principal keys reduce it.
 
 **Composite substitution.** A composite artifact naming the wrong grant hash or agent binding, or widening the grant, MUST fail (§5.3).
@@ -716,15 +727,18 @@ Stated so that nothing here is read as shipped when it is not.
 
 | Component | Status |
 |---|---|
-| Agreement record `authority` object | Implemented in v0.2 form (`src/authority.ts`); v0.3 `source_type` fields not yet implemented |
-| Level 1A verification, commitment window, `unknown` results | Implemented for `consenti_native` with `anchor` trusted time |
+| Agreement record `authority` object | Implemented in v0.3 form (`src/level1a.ts`); v0.2 objects are read as `consenti_native` |
+| Level 1A verification, all eight steps, commitment window, `unknown` results | Implemented for `consenti_native` (`verifyLevel1A`), with `anchor` and `x402_settlement` trusted time. Value, terms class and clauses are caller inputs; `aggregate_cap` is not evaluated |
+| `accept_terms` validation and attenuation (§4.4) | Implemented. Attenuation is a standalone check; no implemented source derives one scope from another |
+| Commitment to the `authority` object (step 8) | Implemented against an anchor that carries `authority_commitment`, and against the x402 payment nonce. No anchoring service is known to carry `authority_commitment` yet |
 | Native credential and signed revocation list (Appendix A) | Implemented |
-| Approval Event | Specified; out-of-band delivery channel not implemented |
+| Approval Event | Verification implemented. Issuing one, and the out-of-band delivery channel, are not |
 | VC mapping | Specified; not implemented |
 | AP2, AAP, ERC-7710, UCAN mappings | Not implemented; AP2 and AAP need upstream changes |
 | AAuth mapping | Partially specified; not implemented. R3 vocabulary not published; Ed25519 not supported |
 | `rfc3161` trusted time | Specified; not implemented |
-| Clause vocabularies | None published |
+| Clause vocabularies | None published. The verifier accepts caller-supplied vocabularies and reports `unknown` without one |
+| Composite grants (§5.3) | Not implemented |
 | Directory `requires_authority` and 403 | Specified; not implemented |
 
 Corrections to live artifacts carried from v0.2: `blocksee.co/.well-known/agreements.json` omits the `signature` block Discovery §4.3 says publishers SHOULD include, and declares `"anchor_chains": ["pangea"]` while document anchoring reportedly runs against Ethereum. Both should be reconciled.

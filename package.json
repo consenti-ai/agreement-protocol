@@ -1,6 +1,6 @@
 {
   "name": "@consenti-ai/verifier",
-  "version": "0.1.2",
+  "version": "0.3.0",
   "description": "Reference verifier for the Consenti Agreement Protocol. Independently verify terms acceptance records without Consenti infrastructure.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -12,7 +12,8 @@
     "test": "npx tsx --test test/*.test.ts",
     "lint": "eslint src/",
     "clean": "rm -rf dist",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run lint && npm test",
+    "prepack": "npm run clean && npm run build"
   },
   "keywords": [
     "consenti",

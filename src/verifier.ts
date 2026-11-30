@@ -17,7 +17,7 @@
  *   }
  *
  * @module @consenti-ai/verifier
- * @version 0.1.0
+ * @version 0.3.0
  * @license MIT
  */
 
@@ -114,6 +114,11 @@ export interface AcceptanceRecord {
 export interface AnchorRecord {
   agreement_hash: string;
   acceptor_hash?: string;
+  /**
+   * Hash of the record's canonical `authority` object, where the anchor
+   * carries one (Authority v0.3 §8). Level 1A step 8 compares against it.
+   */
+  authority_commitment?: string;
   anchored_at: string;
   transaction_ref: string;
 }

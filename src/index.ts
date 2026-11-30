@@ -65,3 +65,38 @@ export type {
   CommitmentWindow,
   TrustedTimeSource,
 } from './authority.js';
+
+// ─── v0.3: consenti/authority/v0.3, Level 1A ─────────────────────────────────
+export {
+  AUTHORITY_PROTOCOL,
+  APPROVAL_EVENT_TYPE,
+  X402_BINDING_ID,
+  IMPLEMENTED_GRANT_SOURCES,
+  IMPLEMENTED_APPROVAL_SOURCES,
+  NO_AUTHORITY_COMMITMENT,
+  verifyLevel1A,
+  evaluateScope,
+  validateAcceptTermsScope,
+  checkAttenuation,
+  readScope,
+  readAuthority,
+  validateAuthority,
+  computeArtifactHash,
+  computeAuthorityObjectCommitment,
+  computeX402Nonce,
+  termsDocumentMatches,
+} from './level1a.js';
+
+export type {
+  StepResult,
+  Step,
+  AssetValuation,
+  AcceptTermsScope,
+  AuthorityV03,
+  ApprovalEvent,
+  CommitmentFacts,
+  ClauseVocabulary,
+  X402SettlementProvider,
+  Level1AOptions,
+  Level1AResult,
+} from './level1a.js';

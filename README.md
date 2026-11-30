@@ -61,10 +61,10 @@ TIMESTAMP           TYPE    ACCEPTOR                    TERMS         STATUS
 | [Agreement Schema v0.1](schemas/agreement-schema-v0.1.json) | Canonical JSON Schema for acceptance records |
 | [Discovery Spec v0.1](specs/well-known-agreements-spec.md) | `.well-known/agreements.json` discovery + HTTP 409 enforcement |
 | [Privacy Architecture v0.1](specs/agreement-privacy-architecture.md) | Commitment/content separation, selective disclosure, encrypted vault |
-| [Authority to Accept Terms v0.3](specs/authority-to-accept-terms-v0.3.md) (draft) | Whether an agent was authorized to accept specific terms, using grants from existing standards (VCs, AAP, AAuth, AP2, ERC-7710) or a native credential |
-| [x402 Binding v0.2](specs/x402-binding-v0.2.md) (draft, not implemented) | Carrying terms and authority in x402 payments, seller acceptance levels and pre-settlement checks, and binding the payment to the agreement. Supersedes [v0.1](specs/x402-binding-v0.1.md). |
+| [Authority to Accept Terms v0.3](specs/authority-to-accept-terms-v0.3.md) (draft) | Whether an agent was authorized to accept specific terms, using grants from existing standards (VCs, AAP, AAuth, AP2, ERC-7710) or a native credential. Level 1A is implemented in the reference verifier for the native credential only |
+| [x402 Binding v0.2](specs/x402-binding-v0.2.md) (draft; only the §6 nonce is implemented) | Carrying terms and authority in x402 payments, seller acceptance levels and pre-settlement checks, and binding the payment to the agreement. Supersedes [v0.1](specs/x402-binding-v0.1.md). |
 | [Signature Routing v0.1](specs/signature-routing-v0.1.md) (draft) | Routing an agreement to people for signature when an agent may not accept alone, holding the seller's gate closed until they sign, and recording the result |
-| [Delegation & Principal Authorization v0.2](specs/delegation-authorization-spec-v0.2.md) (superseded) | The native credential implemented in `src/authority.ts`; kept for verification of v0.2 records |
+| [Delegation & Principal Authorization v0.2](specs/delegation-authorization-spec-v0.2.md) (superseded) | The native credential, verified by `src/authority.ts`; v0.2 records remain verifiable |
 
 ## Reference Verifier
 
@@ -121,6 +121,47 @@ const acceptorHash = computeAcceptorHash({ type: 'email', value: 'john@example.c
 // Canonicalize any JSON value per RFC 8785
 const canonical = canonicalize({ b: 2, a: 1 }); // → '{"a":1,"b":2}'
 ```
+
+### Authority: Level 1A
+
+`verify` answers whether an acceptance happened. `verifyLevel1A` answers a second question for agent acceptances: was the agent authorized by its principal to accept these terms, at the time it accepted them? It runs the eight steps of [Authority to Accept Terms v0.3 §10](specs/authority-to-accept-terms-v0.3.md).
+
+```typescript
+import { verifyLevel1A, termsDocumentMatches } from '@consenti-ai/verifier';
+
+// The value of the commitment is in the terms document, not in the record.
+// Check the document against the record's terms_hash before reading it.
+if (!termsDocumentMatches(record, termsText)) throw new Error('not the accepted terms');
+const terms = JSON.parse(termsText);
+
+const result = await verifyLevel1A(record, {
+  grant,                      // the grant the record's authority object references
+  approval,                   // the approval, where status is "authorized"
+  commitment: { value: terms.pricing },   // { amount: "60.00", currency: "USD" }
+  keyResolver,                // resolves did:web:acme.example#key-1 to a CryptoKey
+  fetchRevocationList,        // fetches the principal's signed revocation list
+  anchorProvider,             // trusted time, and authority_commitment if the anchor carries it
+});
+
+result.result;                // "valid" | "invalid" | "unknown" | "not_asserted"
+result.steps.scope;           // { result: "pass" | "fail" | "unknown" | "not_applicable", reasons: [...] }
+```
+
+Each step returns `pass`, `fail` or `unknown`. The result is `valid` only if every step passes, `invalid` if any fails, and `unknown` otherwise. `unknown` means the evidence does not settle the question; it is never rounded up to `valid`. `not_asserted` means the record claims no authority, so there was nothing to verify.
+
+What is and is not implemented:
+
+| | |
+|---|---|
+| Grant sources | The Consenti native credential only. A record backed by a W3C VC, AP2 mandate, AAP grant, AAuth token, ERC-7710 delegation or UCAN returns `unknown` at step 1. |
+| Signatures | ES256 only. Any other algorithm is `unknown`. |
+| Trusted time | An anchor (through an `AnchorProvider`) and an x402 settlement (through an `X402SettlementProvider`). RFC 3161 tokens are not implemented. |
+| Step 8 | Passes against an anchor that carries `authority_commitment`, or against an x402 settlement whose nonce the verifier derives from the record (`computeX402Nonce`). An anchor of `agreement_hash` alone leaves step 8 `unknown`. |
+| Scope | Counterparty and `max_value` are checked. Terms classes and prohibited clauses need a clause vocabulary; none is published, so pass your own in `vocabularies` or expect `unknown` wherever a grant names classes or clauses. `aggregate_cap` is not evaluated. |
+| Inputs the verifier trusts you for | The commitment's value, terms classes and clauses, and that the grant came from the principal or a location the principal controls. |
+| x402 Binding | Only the §6 nonce and the `x402_settlement` trusted time. The extension objects, acceptance levels and seller check are not in this package. |
+
+Without a trusted time a record can verify today and stop verifying later: once the grant expires or is revoked, the boundary falls inside the commitment window and the result becomes `unknown` for good. Records meant to be relied on need an anchor or a settlement.
 
 ## Examples
 
