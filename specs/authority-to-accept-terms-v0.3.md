@@ -3,10 +3,10 @@
 ### Vocabulary, Verification, and Mappings to Existing Authorization Standards
 
 **Status:** Draft. Supersedes *Consenti Delegation & Principal Authorization Extension v0.2*. Section 17 states what is implemented and what is not.
-**Revised:** 19 November 2026, adding the AAuth mapping (§5.2). 27 November 2026, adding `asset_valuation` (§4.2, §4.4) for the x402 Binding v0.2. 30 November 2026, with the reference implementation of Level 1A: approval timing (§9.4, §10.1 step 7), the hash definition for `grant_hash` and `event_hash` (§7), records that assert no authority (§10.1), the agent-key rule (§15), and the implementation status (§17).
+**Revised:** 19 November 2026, adding the AAuth mapping (§5.2). 25 November 2026, correcting §12 to Discovery v0.1 field names and updating the live-artifact note in §17. 27 November 2026, adding `asset_valuation` (§4.2, §4.4) for the x402 Binding v0.2. 30 November 2026, with the reference implementation of Level 1A: approval timing (§9.4, §10.1 step 7), the hash definition for `grant_hash` and `event_hash` (§7), records that assert no authority (§10.1), the agent-key rule (§15), and the implementation status (§17).
 **Protocol ID:** `consenti/authority/v0.3`
 **Extends:** [Discovery Spec v0.1](./well-known-agreements-spec.md) · [Privacy Architecture v0.1](./agreement-privacy-architecture.md) · Agreement Schema v0.1
-**Companion document:** [Consenti x402 Binding v0.2](./x402-binding-v0.2.md) (draft, not implemented; supersedes [v0.1](./x402-binding-v0.1.md))
+**Companion document:** [Consenti x402 Binding v0.2](./x402-binding-v0.2.md) (draft; only its §6 nonce is implemented; supersedes [v0.1](./x402-binding-v0.1.md))
 **Maintainer:** Consenti (FHBK Technologies, Inc.)
 **License:** MIT
 
@@ -564,30 +564,39 @@ Revocation mechanics belong to the authority source (§5.2, R5). This document s
 
 ## 12. Discovery Flow
 
-Replacing the two undefined steps in Discovery v0.1 §5:
+Discovery v0.1 §6.1 defines the agent acceptance flow. This section inserts authority evaluation into it, between hash verification and signing, and adds the counterparty-side requirements that let an agent learn what authority will be demanded before it builds a record.
+
+Field names are those of Discovery v0.1 §5.2. The directory lists `terms` entries, each carrying `terms_ref` and `terms_hash`, and names an `acceptance_endpoint`. Two hashes appear in this flow and are never interchangeable: **`terms_hash` addresses the terms document**; **`agreement_hash` addresses the acceptance record built against it**. The grant and the scope check concern the terms; the Approval Event binds to the record.
 
 ```
 Agent A                                           Service B
   |-- GET /.well-known/agreements.json --------------->|
   |<-- 200 OK (directory) -----------------------------|
-  |-- GET {agreement_ref} ---------------------------->|
-  |<-- 200 OK (canonical agreement) -------------------|
-  |-- verify agreement_hash                            |
+  |-- evaluate applies_to against intended action      |
+  |-- GET {terms_ref} -------------------------------->|
+  |<-- 200 OK (terms document) ------------------------|
+  |-- verify terms_hash matches                        |
   |                                                    |
   |== AUTHORITY EVALUATION ==                          |
   |-- load grant (any §5 source)                       |
-  |-- check validity and revocation                    |
-  |-- evaluate agreement against accept_terms          |
-  |-- IF out of scope: HALT. Return to principal.      |
+  |-- check validity and revocation over the window    |
+  |-- evaluate the terms against accept_terms (§4)     |
+  |-- IF out of scope: HALT. Return to principal,      |
+  |     or route for signature (Signature Routing).    |
+  |-- build the acceptance record                      |
+  |-- compute agreement_hash, authority excluded (§7)  |
   |-- IF above requires_approval_above:                |
-  |     request approval out of band; await decision   |
-  |-- sign agreement with the grant's agent key        |
+  |     request approval bound to that agreement_hash, |
+  |     out of band; await decision                    |
+  |-- sign the record with the grant's agent key       |
   |-- attach authority object (§7)                     |
   |                                                    |
-  |-- POST signed commitment ------------------------->|
+  |-- POST signed record to acceptance_endpoint ------>|
   |                                    verify Level 1A |
   |<-- 201 Created (agreement_id, anchor_ref) ---------|
 ```
+
+**Ordering is not arbitrary.** The Approval Event binds to exactly one `agreement_hash` (§6.1), and `authority` is excluded from that hash (§7) precisely so the approval can reference it without changing it. An implementation that assembles the `authority` object before hashing will produce a hash the approval cannot bind to, and step 7 of Level 1A will fail. Build the record, hash it, obtain the approval against that hash, then attach `authority`.
 
 ### 12.1 Counterparty requirements
 
@@ -741,7 +750,7 @@ Stated so that nothing here is read as shipped when it is not.
 | Composite grants (§5.3) | Not implemented |
 | Directory `requires_authority` and 403 | Specified; not implemented |
 
-Corrections to live artifacts carried from v0.2: `blocksee.co/.well-known/agreements.json` omits the `signature` block Discovery §4.3 says publishers SHOULD include, and declares `"anchor_chains": ["pangea"]` while document anchoring reportedly runs against Ethereum. Both should be reconciled.
+**Live artifacts, checked 30 November 2026.** `blocksee.co/.well-known/agreements.json` uses the Discovery v0.1 field names (`terms`, `terms_ref`, `terms_hash`), names an `acceptance_endpoint`, and declares `"anchor_chains": ["ethereum-mainnet"]`. It still omits the `signature` block Discovery §5.3 says publishers SHOULD include, which requires a published publisher key. Its terms document was superseded on 25 November 2026: v1 remains served at its original URL and hash so that acceptance records referencing it still resolve, and v2 is the advertised version.
 
 **Suggested order of work:** VC mapping and historical status (R5) first, since it is the recommended default; then approval delivery over passkeys; then the AP2 and AAP upstream proposals and the AAuth R3 vocabulary; then a first clause vocabulary.
 
