@@ -3,7 +3,7 @@
 **Status:** Draft proposal. **Not implemented in the reference verifier, except the nonce derivation of §6 and the `x402_settlement` trusted-time source of §6.2.** Every other MUST in this document is a proposed rule, not a description of running code. A demo implementation with simulated settlement exists (§12).
 **Revised:** 29 November 2026. The payment nonce now also commits to the authority evidence (§6), which lets a settled payment stand in for the anchor at core Level 1A step 8 (§9).
 **Binding ID:** `consenti/x402-binding/v0.2`
-**Requires:** [Consenti Authority to Accept Terms v0.3](./authority-to-accept-terms-v0.3.md), with the core amendment in §11
+**Requires:** [Consenti Authority to Accept Terms v0.3](./authority-to-accept-terms-v0.3.md), including the two amendments recorded in §11
 **Carries:** x402 v2 (Linux Foundation). Object and field names follow x402 v2.
 **Supersedes:** Consenti x402 Binding v0.1
 **Maintainer:** Consenti (FHBK Technologies, Inc.)
@@ -357,9 +357,9 @@ A facilitator runs verify and settle, and is a natural place to check bindings. 
 
 ---
 
-## 11. Core Amendments Required
+## 11. Core Amendments
 
-This binding depends on two changes to core v0.3. The first is an addition to §4.2, the `accept_terms` object:
+This binding depends on two changes to core v0.3. Both have been made there (27 and 29 November 2026); they are recorded here so the dependency is visible. The first is an addition to §4.2, the `accept_terms` object:
 
 | Field | Required | Description |
 |---|---|---|
@@ -369,7 +369,7 @@ Attenuation (core §4.4): a derived object's `asset_valuation` MUST be a subset 
 
 `payment_accounts`, which v0.1 listed as possibly belonging only to the binding, stays where core v0.3 §4.2 already defines it.
 
-The second is to core §10.1, step 8. As written it compares the `authority` object with the anchor's `authority_commitment` and has no other form. It should read: *check the anchor, or a commitment to the `authority` object registered by a binding document*. This binding registers the nonce of §6 as such a commitment, in the same way §6.2 registers a trusted-time source under core §9.2.
+The second is to core §10.1, step 8, which compared the `authority` object with the anchor's `authority_commitment` and had no other form. It now reads: *check the anchor, or a commitment to the `authority` object registered by a binding document*. This binding registers the nonce of §6 as such a commitment, in the same way §6.2 registers a trusted-time source under core §9.2.
 
 ---
 
@@ -378,9 +378,9 @@ The second is to core §10.1, step 8. As written it compares the `authority` obj
 The reference verifier implements the nonce derivation of §6 (`computeX402Nonce`) and accepts a settlement located by that nonce as an `x402_settlement` trusted time and as the step 8 commitment. Reading a settlement from a chain is left to a provider the caller supplies. Nothing else in this document is implemented there. The stack demo (`consenti-ai/agentic-trust-stack-demo`) implements the extension objects, the nonce derivation and the seller check, with settlement simulated and the native credential as the only authority source. Dependencies for a real implementation, in order:
 
 1. Core v0.3 VC mapping and Level 1A for that source. (Core today implements Level 1A for `consenti_native` only.)
-2. The `asset_valuation` core amendment (§11).
+2. The `asset_valuation` core amendment (§11). Done.
 3. A settlement-lookup evidence source returning block time.
-4. Nonce derivation and recomputation in the verifier.
+4. Nonce derivation and recomputation in the verifier. Done (`computeX402Nonce`).
 5. Seller middleware implementing the §4 check, the `unknown` policy and the seller check record.
 6. At least one published clause vocabulary. Until one exists, any grant carrying `terms_classes` produces `scope: unknown`, and sellers must either list `scope` in `accept_unknown` or refuse.
 
