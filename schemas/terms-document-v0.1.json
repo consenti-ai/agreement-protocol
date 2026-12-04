@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://consenti.ai/schemas/terms-document-v0.1.json",
+  "title": "Consenti Terms Document v0.1",
+  "description": "Structure of a terms document: the thing an acceptor accepts. Distinct from the acceptance record (agreement-schema-v0.1.json), which records WHO accepted WHICH terms and WHEN, and from the terms declaration, which is the publisher's signed statement about a terms entry. A terms document is addressed by the SHA-256 of its RFC 8785 canonical form, published as terms_hash in the discovery directory. This schema describes structure, not content: it says how clauses are addressed so that clause vocabularies can define classification rules against them. Substantive rules about terms documents — that effective_from must not precede first publication, and that human_readable_url be version-specific and generated from the canonical bytes — are stated in the discovery spec, because JSON Schema cannot express them.",
+  "type": "object",
+  "required": ["schema_version", "terms_id", "terms_version", "title", "clauses"],
+  "additionalProperties": true,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "consenti/terms/v0.1",
+      "description": "Schema identifier. Immutable per-document."
+    },
+    "terms_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{2,96}$",
+      "description": "Stable slug for this terms document, unique per publisher, distinct per version. A revision gets its own terms_id, because the document it names is a different document."
+    },
+    "terms_version": {
+      "type": "string",
+      "description": "Version label (for example 'v2', '2026-12-04'). Carried in the discovery directory and in the acceptance record's terms_ref. The hash remains authoritative; this is how people and logs refer to it."
+    },
+    "title": { "type": "string" },
+    "clauses": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The substantive terms, in presentation order. Each clause is independently addressable so that a clause vocabulary can define which clauses an attribute reads, and so a single clause can be proved without disclosing the rest. A clause is addressed by the path 'clauses.<id>'; its text is at 'clauses.<id>.text'. Paths are stable for the life of the document, which is permanent: a published document is never edited.",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "text"],
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]{1,64}$",
+            "description": "Unique within this document. Referenced by clause-level proofs and by vocabulary classification rules. Reuse the same id across versions for a clause that kept its meaning, so a change in classification between versions is visible."
+          },
+          "title": { "type": "string" },
+          "text": { "type": "string" }
+        }
+      }
+    },
+    "human_readable_url": {
+      "type": ["string", "null"],
+      "format": "uri",
+      "description": "A page rendering this document for people. See the discovery spec for the requirements on it; omit the field rather than publish a URL that does not yet resolve."
+    },
+    "summary": { "type": ["string", "null"] },
+    "language": {
+      "type": ["string", "null"],
+      "description": "BCP 47 language tag of the clause text."
+    },
+    "effective_from": {
+      "type": ["string", "null"],
+      "format": "date-time",
+      "description": "When these terms become operative. See the discovery spec for the constraint on this value."
+    },
+    "effective_until": {
+      "type": ["string", "null"],
+      "format": "date-time",
+      "description": "When these terms expire. Null or absent means indefinite."
+    },
+    "publisher": {
+      "type": ["object", "null"],
+      "description": "The publishing party. Optional here: the discovery directory names the publisher authoritatively, and a terms document is located through a directory.",
+      "properties": {
+        "identifier": {
+          "type": "object",
+          "required": ["type", "value"],
+          "properties": {
+            "type": { "type": "string" },
+            "value": { "type": "string" }
+          }
+        },
+        "legal_name": { "type": ["string", "null"] },
+        "display_name": { "type": ["string", "null"] },
+        "contact": { "type": ["string", "null"] }
+      }
+    },
+    "supersedes": {
+      "type": ["object", "null"],
+      "description": "The terms document this one replaces, if any, so the version chain is walkable backwards from the current document without consulting the publisher.",
+      "properties": {
+        "terms_version": { "type": ["string", "null"] },
+        "terms_hash": { "type": "string" },
+        "terms_ref": { "type": "string", "format": "uri" }
+      }
+    }
+  }
+}

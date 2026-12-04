@@ -59,6 +59,7 @@ TIMESTAMP           TYPE    ACCEPTOR                    TERMS         STATUS
 | Document | Description |
 |---|---|
 | [Agreement Schema v0.1](schemas/agreement-schema-v0.1.json) | Canonical JSON Schema for acceptance records |
+| [Terms Document v0.1](schemas/terms-document-v0.1.json) | Structure of a terms document — the thing an acceptor accepts. Clauses addressable by path, so clause vocabularies can classify against them |
 | [Discovery Spec v0.1](specs/well-known-agreements-spec.md) | `.well-known/agreements.json` discovery + HTTP 409 enforcement |
 | [Privacy Architecture v0.1](specs/agreement-privacy-architecture.md) | Commitment/content separation, selective disclosure, encrypted vault |
 | [Authority to Accept Terms v0.3](specs/authority-to-accept-terms-v0.3.md) (draft) | Whether an agent was authorized to accept specific terms, using grants from existing standards (VCs, AAP, AAuth, AP2, ERC-7710) or a native credential. Level 1A is implemented in the reference verifier for the native credential only |
