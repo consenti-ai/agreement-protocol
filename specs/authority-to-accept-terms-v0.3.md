@@ -655,7 +655,7 @@ This document depends on the work below, and several of these efforts address pa
 | **DIF Trusted AI Agents WG, Delegated Authority work items** | Reports on delegated authority against existing authorization protocols, threat model, governance | Review venue. This document should be checked against their findings. |
 | **GLEIF vLEI; KERI/ACDC** | Verifiable organizational identity and role credentials | Answers to standing organizational authority (§16). |
 | **JLINC** | Protocol for signed agreements between parties using verifiable credentials | Prior art for signed, credential-backed agreements. |
-| **Legal Context Protocol** (Integra Ledger, AAA-ICDR) | Legal context for agent interactions | Overlaps the agreement layer; defers consumer-side authority. |
+| **Legal Context Protocol** (Integra Ledger, AAA-ICDR) | Legal context for agent interactions | Overlaps the agreement layer; defers consumer-side authority. Its `atrHash` and `terms_hash` name the same document; see [LCP Interoperability v0.1](./lcp-interop-v0.1.md). |
 | **Proof-of-Control** (Advanced AI Society) | Evidence standard for agent control across six domains | This document is intended as evidence for the Authorization domain in commerce. |
 | **x402** (Linux Foundation) | HTTP-native payment | Payment rail. See the separate binding. |
 | **ETSI EN 319 102-1; RFC 3161 long-term validation** | Validation of electronic signatures at a past time: best-signature-time from proof of existence, revocation checked against it, INDETERMINATE results where order cannot be established | The model §9 applies to agent grants. `unknown` corresponds to INDETERMINATE; trusted time corresponds to proof of existence. |

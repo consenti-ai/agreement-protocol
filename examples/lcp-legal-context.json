@@ -1,0 +1,9 @@
+{
+  "terms": "https://seller.example/legal/api-terms-v3.md",
+  "termsFormat": "markdown",
+  "atrHash": "0x7f83b1657ff1fc53b92dc18148a1d65dfc2d4b1fa3d677284addd200126d9069",
+  "acceptanceRequired": true,
+  "contact": {
+    "legal": "legal@seller.example"
+  }
+}

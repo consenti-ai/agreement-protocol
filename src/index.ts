@@ -100,3 +100,27 @@ export type {
   Level1AOptions,
   Level1AResult,
 } from './level1a.js';
+
+// ─── consenti/lcp-interop/v0.1: Legal Context Protocol ───────────────────────
+export {
+  LCP_INTEROP_ID,
+  atrHashToTermsHash,
+  termsHashToAtrHash,
+  sameTermsDocument,
+  readLegalContext,
+  checkLcpTerms,
+  lcpProvenance,
+  legalContextFromTermsEntry,
+  checkX402TermsConsistency,
+} from './lcp.js';
+
+export type {
+  LcpAdvertisedLevel,
+  HashSource,
+  LcpTermsEntry,
+  LcpReadResult,
+  LcpTermsCheck,
+  LcpProvenance,
+  DirectoryTermsEntry,
+  X402TermsConsistency,
+} from './lcp.js';

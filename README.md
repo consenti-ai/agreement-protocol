@@ -64,6 +64,7 @@ TIMESTAMP           TYPE    ACCEPTOR                    TERMS         STATUS
 | [Privacy Architecture v0.1](specs/agreement-privacy-architecture.md) | Commitment/content separation, selective disclosure, encrypted vault |
 | [Authority to Accept Terms v0.3](specs/authority-to-accept-terms-v0.3.md) (draft) | Whether an agent was authorized to accept specific terms, using grants from existing standards (VCs, AAP, AAuth, AP2, ERC-7710) or a native credential. Level 1A is implemented in the reference verifier for the native credential only |
 | [x402 Binding v0.2](specs/x402-binding-v0.2.md) (draft; only the §6 nonce is implemented) | Carrying terms and authority in x402 payments, seller acceptance levels and pre-settlement checks, and binding the payment to the agreement. Supersedes [v0.1](specs/x402-binding-v0.1.md). |
+| [LCP Interoperability v0.1](specs/lcp-interop-v0.1.md) (draft; hash mapping and checks implemented) | Using terms published under the Legal Context Protocol (`/.well-known/legal-context.json`) for Consenti acceptance without a second terms document, publishing both, and keeping LCP and Consenti hashes in one x402 payment consistent |
 | [Signature Routing v0.1](specs/signature-routing-v0.1.md) (draft) | Routing an agreement to people for signature when an agent may not accept alone, holding the seller's gate closed until they sign, and recording the result |
 | [Delegation & Principal Authorization v0.2](specs/delegation-authorization-spec-v0.2.md) (superseded) | The native credential, verified by `src/authority.ts`; v0.2 records remain verifiable |
 
@@ -164,6 +165,28 @@ What is and is not implemented:
 
 Without a trusted time a record can verify today and stop verifying later: once the grant expires or is revoked, the boundary falls inside the commitment window and the result becomes `unknown` for good. Records meant to be relied on need an anchor or a settlement.
 
+### Terms published under the Legal Context Protocol
+
+A seller that publishes `/.well-known/legal-context.json` under the [Legal Context Protocol](https://github.com/legal-context-protocol/legal-context-protocol) does not need a second terms document for Consenti. LCP's `atrHash` and Consenti's `terms_hash` are the same SHA-256 over the terms bytes as served, in different encodings ([LCP Interoperability v0.1](specs/lcp-interop-v0.1.md)).
+
+```typescript
+import { readLegalContext, checkLcpTerms, lcpProvenance } from '@consenti-ai/verifier';
+
+const url = 'https://seller.example/.well-known/legal-context.json';
+const { entry, errors } = readLegalContext(await fetch(url).then(r => r.json()), url);
+if (!entry) throw new Error(errors.join('; '));
+
+const bytes = new Uint8Array(await fetch(entry.terms_ref).then(r => r.arrayBuffer()));
+const check = checkLcpTerms(entry, bytes);   // fails if the bytes do not match atrHash
+if (check.result !== 'pass') throw new Error(check.reasons.join('; '));
+
+// Build the acceptance record as usual, with
+//   terms_ref: { terms_url: entry.terms_ref, terms_hash: check.terms_hash }
+//   extensions: lcpProvenance(entry, check)
+```
+
+At LCP Level 1 (no `atrHash`) the check passes with `hash_source: "acceptor_computed"`: the record shows what the acceptor received, not terms the seller committed to. `legalContextFromTermsEntry` goes the other way, and `checkX402TermsConsistency` fails an x402 `PaymentRequired` whose LCP and Consenti hashes name different documents.
+
 ## Examples
 
 | File | Description |
@@ -171,6 +194,7 @@ Without a trusted time a record can verify today and stop verifying later: once 
 | [human-acceptance.json](examples/human-acceptance.json) | Human clicking a T&C checkbox on a website |
 | [agent-acceptance.json](examples/agent-acceptance.json) | AI agent accepting terms via the protocol before transacting |
 | [well-known-directory.json](examples/well-known-directory.json) | `.well-known/agreements.json` for a publisher |
+| [lcp-legal-context.json](examples/lcp-legal-context.json) | An LCP `legal-context.json` whose terms a Consenti client can accept against (LCP Interoperability v0.1) |
 
 ## Implementing the Protocol
 
