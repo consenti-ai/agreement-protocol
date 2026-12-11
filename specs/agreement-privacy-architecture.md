@@ -1,6 +1,7 @@
 # Consenti Agreement Privacy Architecture v0.1
 
 **Status:** Draft
+**Revised:** 9 December 2026, replacing the unsalted `acceptor_hash` with a salted commitment (§2.1, §4 Level 0, §6, §8). Reported by Blake Morrison.
 **Companion specs:** [Agreement Schema v0.1](./agreement-schema-v0.1.json) | [Discovery Spec v0.1](./well-known-agreements-spec.md)
 
 ---
@@ -25,7 +26,7 @@ What goes on the anchor (Pangea, EVM, TSA, etc.):
 {
   "agreement_hash": "sha256:3f2a...",    // hash of canonicalized acceptance record
   "merkle_root": "sha256:b7e1...",        // root of clause Merkle tree (if selective disclosure enabled)
-  "acceptor_hash": "sha256:9c4d...",      // hash of acceptor identifier (not the identifier itself)
+  "acceptor_hash": "sha256:9c4d...",      // salted commitment to the acceptor identifier (§2.1)
   "accepted_at": "2026-04-06T12:00:00Z",
   "anchor_timestamp": "2026-04-06T12:00:05Z"
 }
@@ -34,6 +35,29 @@ What goes on the anchor (Pangea, EVM, TSA, etc.):
 **What this proves:** An acceptance record with this hash exists. An acceptor committed to specific terms at a specific time. It was anchored at a specific time.
 
 **What this reveals:** Nothing about the acceptor's identity, the terms content, or the subject matter.
+
+### 2.1 Identifier commitments
+
+A plain hash of an identifier hides nothing. Emails, DIDs, wallet addresses and agent IDs come from small, listable spaces: anyone with a list of candidates can hash each one and look for matches on the anchor. The same unsalted hash also appears in every record for the same acceptor, so an observer can link one acceptor's acceptances across every publisher without knowing who it is.
+
+`acceptor_hash` is therefore a salted commitment:
+
+```
+acceptor_hash = "sha256:" + hex( SHA-256(
+    UTF8("consenti/commitment/v1") || 0x00 || salt || UTF8(JCS(identifier))
+) )
+```
+
+- `identifier` is the record's `acceptor.identifier` object (`type` and `value`), canonicalized with RFC 8785.
+- `salt` is 32 bytes from a cryptographically secure random source, generated fresh for each record. A salt MUST NOT be reused across records, publishers or acceptors; reuse restores cross-record linkage.
+- The salt is carried in the private record as `acceptor.commitment_salt`, base64url without padding. It is never anchored. Because it sits inside the record, `agreement_hash` commits to it.
+- Whoever holds the record (the publisher and the acceptor) can open the commitment by revealing the identifier and the salt. Nobody else can test a guess.
+
+The cost is that an existence proof for a named acceptor (Level 0) needs the salt, so it needs the cooperation of a party that holds the record. That is the intended trade: answering "did this person accept?" from the chain alone is the capability an observer should not have.
+
+**Records without a salt.** A record with no `commitment_salt` uses the v0.1 construction, `SHA-256(JCS(identifier))`. Verifiers accept it and MUST report a warning that the acceptor commitment is unsalted and can be reversed by guessing. Publishers SHOULD stop issuing unsalted records.
+
+The same construction is intended for other identifier commitments in the protocol (principal commitments in Authority v0.3 §7, signer commitments in Signature Routing v0.1). Those documents adopt it in their own revisions.
 
 ### Layer 2 — Private Acceptance Record (held by publisher and acceptor)
 
@@ -129,14 +153,15 @@ The protocol supports three levels of verification, each requiring progressively
 
 **Required inputs:**
 - Acceptor identifier
+- The record's `commitment_salt`, supplied by the publisher or the acceptor
 - Agreement hash or anchor reference
 
 **Process:**
 1. Look up anchor by agreement hash
-2. Verify acceptor_hash matches `SHA-256(acceptor_identifier)`
+2. Recompute the commitment from the identifier and salt (§2.1) and verify it matches the anchored `acceptor_hash`
 3. Confirm anchor timestamp
 
-**Disclosed:** Nothing about terms, acceptor identity, or obligations.
+**Disclosed:** Nothing about terms or obligations. The verifier learns that this acceptor has a record, which is why the salt is in the parties' hands and not on the chain.
 
 ### Level 1 — Acceptance Proof (identity + terms confirmation)
 
@@ -228,7 +253,7 @@ Ciphertext + encrypted key stored in vault
 | Property | Guarantee |
 |---|---|
 | **Content confidentiality** | Acceptance record details visible only to publisher and acceptor (and explicit grantees). |
-| **Acceptor pseudonymity** | On-chain commitment uses acceptor_hash, not identifiers. Real identity linkable only by publisher. |
+| **Acceptor pseudonymity** | On-chain commitment is a salted `acceptor_hash` (§2.1). Without the record's salt an observer can neither confirm a guessed identity nor link two records to the same acceptor. Records issued without a salt do not have this property. |
 | **Selective disclosure** | Individual fields provable without revealing others via Merkle proofs. |
 | **Existence without content** | Third parties can verify an acceptance exists and is anchored without seeing any details. |
 | **Zero-custody** | Consenti infrastructure never holds plaintext acceptance records or signing keys. |
@@ -254,7 +279,8 @@ Post-acceptance, the record lives in the publisher's dashboard. Only the commitm
 | Threat | Mitigation |
 |---|---|
 | Chain observer learns acceptance details | Only hashes anchored. Content never on-chain. |
-| Chain observer identifies acceptor | Acceptor commitment uses `SHA-256(acceptor_identifier)`, not plaintext. |
+| Chain observer identifies acceptor by guessing identifiers | `acceptor_hash` is a salted commitment (§2.1); the salt stays in the private record, so a guessed identifier cannot be tested. Unsalted v0.1 records remain exposed to this attack. |
+| Chain observer links one acceptor's records across publishers | A fresh salt per record gives the same acceptor a different `acceptor_hash` every time. |
 | Consenti is compromised | Vault stores only ciphertext. Consenti never holds decryption keys. Protocol works without Consenti. |
 | Third-party access grant leaked | Time-limited, revocable. Vault enforces expiry. |
 | Acceptor disputes acceptance | Publisher produces anchored acceptance record (Level 2 verification). Independent anchor proves acceptance — not just the publisher's database. |

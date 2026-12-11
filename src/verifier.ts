@@ -56,6 +56,8 @@ export interface Acceptor {
   accepted_at: string;
   ip_address?: string | null;
   user_agent?: string | null;
+  /** 32 random bytes, base64url without padding. Salts acceptor_hash (Privacy Architecture §2.1). */
+  commitment_salt?: string;
 }
 
 export interface TermsRef {
@@ -263,12 +265,36 @@ export function computeAgreementHash(record: AcceptanceRecord): string {
   return sha256(canonical);
 }
 
+/** Domain separator for salted identifier commitments (Privacy Architecture §2.1). */
+export const COMMITMENT_DOMAIN = 'consenti/commitment/v1';
+
+/** Decodes a commitment salt: 32 bytes, base64url without padding. Throws on anything else. */
+export function decodeCommitmentSalt(salt: string): Buffer {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(salt)) {
+    throw new Error('commitment_salt must be 32 bytes encoded as base64url without padding');
+  }
+  return Buffer.from(salt, 'base64url');
+}
+
 /**
- * Computes the acceptor_hash (pseudonymous anchor commitment).
+ * Computes the acceptor_hash anchored beside the agreement hash.
+ *
+ * With a salt: SHA-256("consenti/commitment/v1" || 0x00 || salt || JCS(identifier)),
+ * which a chain observer cannot test guesses against (Privacy Architecture §2.1).
+ * Without one: the v0.1 form SHA-256(JCS(identifier)), kept so older records
+ * still verify. That form can be reversed by hashing candidate identifiers.
  */
-export function computeAcceptorHash(identifier: Identifier): string {
+export function computeAcceptorHash(identifier: Identifier, salt?: string): string {
   const canonical = canonicalize(identifier);
-  return sha256(canonical);
+  if (salt === undefined) {
+    return sha256(canonical);
+  }
+  return createHash('sha256')
+    .update(COMMITMENT_DOMAIN, 'utf8')
+    .update(Buffer.from([0]))
+    .update(decodeCommitmentSalt(salt))
+    .update(canonical, 'utf8')
+    .digest('hex');
 }
 
 // ─── Verification ────────────────────────────────────────────────────────────
@@ -410,12 +436,24 @@ export async function verify(
 
   // Verify acceptor_hash if anchor provides one
   if (anchorRecord?.acceptor_hash) {
-    const computedAcceptorHash = computeAcceptorHash(record.acceptor.identifier);
+    const salt = record.acceptor.commitment_salt;
+    let computedAcceptorHash: string | null = null;
+    try {
+      computedAcceptorHash = computeAcceptorHash(record.acceptor.identifier, salt);
+    } catch (e) {
+      errors.push(`Invalid acceptor.commitment_salt: ${(e as Error).message}`);
+    }
     const declaredAcceptorHash = anchorRecord.acceptor_hash.replace(/^sha256:/, '');
-    if (computedAcceptorHash !== declaredAcceptorHash) {
+    if (computedAcceptorHash !== null && computedAcceptorHash !== declaredAcceptorHash) {
       errors.push(
         `Acceptor hash mismatch: computed ${computedAcceptorHash}, ` +
         `anchor has ${declaredAcceptorHash}. Acceptor identity may have been altered.`
+      );
+    }
+    if (salt === undefined) {
+      warnings.push(
+        'Acceptor commitment is unsalted (v0.1). Anyone can test guessed identifiers ' +
+        'against the anchored acceptor_hash. See Privacy Architecture §2.1.'
       );
     }
   }
