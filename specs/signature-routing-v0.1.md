@@ -5,6 +5,7 @@
 **Status:** Draft proposal. A demo implementation exists (`consenti-ai/agentic-trust-stack-demo`); the reference verifier does not implement it.
 **Protocol ID:** `consenti/signature-routing/v0.1`
 **Date:** 29 November 2026
+**Revised:** 9 December 2026: signer binding (§6.1) replaces the rule that any human acceptance meets any `minimum_status` (§7); signer commitments use the salted construction of Privacy Architecture §2.1 (§3.1, §5); invitations on the no-grant path (§4.2). Reported by Blake Morrison.
 **Extends:** [Discovery Spec v0.1](./well-known-agreements-spec.md) · Agreement Schema v0.1 · [Authority to Accept Terms v0.3](./authority-to-accept-terms-v0.3.md)
 **Companion document:** [Consenti x402 Binding v0.2](./x402-binding-v0.2.md)
 **Maintainer:** Consenti (FHBK Technologies, Inc.)
@@ -45,11 +46,11 @@ An agent in `exceeded_scope` MUST NOT send an acceptance record. An approval can
 "escalation": {
   "route": "signature",
   "services": [ { "type": "blocksee", "uri": "https://api.blocksee.co" } ],
-  "signers": [ { "commitment": "sha256:…" } ]
+  "signers": [ { "commitment": "sha256:…", "salt": "…" } ]
 }
 ```
 
-`services[].type` is an open string. `signers` are commitments to the people authorized to sign, so the grant does not publish their identities.
+`services[].type` is an open string. `signers` are commitments to the people authorized to sign, built as in Privacy Architecture §2.1 with a fresh salt per signer. The grant is private: the salt travels with it so that the seller or service it is shown to can match a signer, while a grant reference or hash seen elsewhere reveals nobody.
 
 ### 3.2 The seller, in the directory entry
 
@@ -114,7 +115,7 @@ POSTed to the directory's `acceptance_endpoint` in place of an acceptance record
 - The seller answers 202 with `pending_id`, `status_url`, `expires_at` and the terms binding of §5.
 - Until completion the seller MUST answer gated actions with 409 and `"error": "signatures_pending"`. It MUST NOT request or settle payment.
 - Either party's system MAY create the signing request at the service. Whoever does MUST put the `terms_hash` and terms URL in the document people sign.
-- A seller that sends signing invitations MUST NOT send them to arbitrary addresses a caller supplies. It restricts signers to addresses it has reason to accept, such as those matching the grant's `signers` commitments.
+- A seller that sends signing invitations MUST NOT send them to arbitrary addresses a caller supplies. It restricts signers to addresses that match the grant's `signers` commitments or that it already holds for the buyer's account (§6.1). On the no-grant path the `signers` in a request are the agent's assertion and nothing more; a seller with no account address to send to MUST NOT send invitations and answers 403, leaving the agent's own side to create the signing request.
 - A pending request expires. After `expires_at` the agent starts again against the then-current terms.
 
 ## 5. Completion record
@@ -126,7 +127,8 @@ The agreements service's result, as the seller records it:
 | `terms_hash`, `terms_url` | Joins the signed document to the published terms |
 | `rendering_hash` | Hash of the exact document shown for signature; people sign a rendering, the terms hash covers canonical JSON |
 | `service`, service record reference | Where the signatures can be checked |
-| `signer_commitments` | Who signed, without plaintext identity |
+| `signer_commitments` | Who signed, without plaintext identity. Salted as in Privacy Architecture §2.1; salts stay in the seller's private record |
+| `signer_binding` | How the signers are tied to the principal (§6.1) |
 | `completed_at`, and per-signature times where the service gives them | Commitment-window evaluation (Authority v0.3 §9) |
 | `attested_by` | `signer_key` where each signer signed with a key they control; `service` where only the service vouches |
 
@@ -148,24 +150,46 @@ The agreements service's result, as the seller records it:
 
 The agent appears only in `routed_by`. No `authority` object is attached, because no agent authority is asserted.
 
+### 6.1 Signer binding
+
+A signature shows that a person signed. It does not show that the person is the principal the agent acts for, and on the no-grant path the agent chose who would be asked. The completion record therefore states how the signers were tied to the principal:
+
+| `signer_binding` | Meaning |
+|---|---|
+| `grant` | Every signer matched a `signers` commitment in a grant signed by the principal (§3.1) |
+| `seller_account` | The seller confirmed each signer controls the buyer's account with the seller, by sign-in or by an address already verified on that account |
+| `none` | The signers are whoever the routing request named. Nothing ties them to the principal |
+
+The seller records the binding it actually checked. A verifier reports `none` when the record gives no binding.
+
 **Approval.** The agent's own acceptance record, with the completion record referenced from `authority.approval` (`source_type: "signature_service"`), status `authorized`. Not implemented in the demo.
 
 Either record is hashed and anchored exactly as in v0.1.
 
 ## 7. Interaction with the x402 binding
 
-A human acceptance carries no `authority.status`, and the binding's acceptance levels are stated in those statuses. Proposed rule: a human acceptance meets any `minimum_status`, since the principal's own signer accepted. The payment is tied to the agreement by its nonce as usual; with no `authority` object in the record, the nonce's `authority_commitment` term is 32 zero bytes (x402 Binding v0.2 §6). With no grant there is no principal-signed `payment_accounts` list, so the payment-account check does not apply and a verifier reports the payment as bound to the agreement and not bound to a grant.
+A human acceptance carries no `authority.status`, and the binding's acceptance levels are stated in those statuses. A human acceptance counts at the level its signer binding supports (§6.1):
+
+| `signer_binding` | Counts as |
+|---|---|
+| `grant` | `authorized`: the principal named these signers in advance |
+| `seller_account` | `granted_only`: the signer controls the paying account, but the principal never designated them |
+| `none` | `unauthorized`: a person signed, and nothing shows it was the principal or someone the principal chose |
+
+The earlier rule, that any human acceptance meets any `minimum_status`, let an agent with no grant satisfy the strictest band by naming its own signers. The payment is tied to the agreement by its nonce as usual; with no `authority` object in the record, the nonce's `authority_commitment` term is 32 zero bytes (x402 Binding v0.2 §6). With no grant there is no principal-signed `payment_accounts` list, so the payment-account check does not apply and a verifier reports the payment as bound to the agreement and not bound to a grant.
 
 ## 8. Security considerations
 
 - **Service steering.** §3.3. An invitation from a service the principal never chose is also a phishing pattern.
 - **Invitation abuse.** §4.2. An open acceptance endpoint that mails signing links is a spam relay.
+- **Signer substitution.** An agent without a grant can route terms to a person it controls or to itself through a mailbox. §6.1 and §7 keep such a signature from meeting bands above `unauthorized`.
 - **Rendering mismatch.** A rendering that differs from the canonical terms defeats the signature. Verifiers should be able to regenerate `rendering_hash` from the terms document and the service's template.
 - **Service compromise.** A compromised service can forge completions for everyone it serves. Signer-held keys remove that.
 - **Custody.** The agreements service holds the document. Parties who need zero custody need a service that supports it.
 
 ## 9. Open questions
 
+- Is `seller_account` binding worth `granted_only`, or only `unauthorized`? It proves control of the paying account, which is closer to the principal than an agent-named signer and short of a designation by the principal.
 - Is the 202 pending state part of Discovery or of this document alone?
 - Should `signer_key` attestation be mandatory above a value?
 - How does `aggregate_cap` count a routed commitment the agent did not accept?
