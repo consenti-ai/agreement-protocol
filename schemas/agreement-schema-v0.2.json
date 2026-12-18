@@ -149,6 +149,11 @@
             "null"
           ],
           "description": "Browser user-agent string (human acceptors) or agent framework identifier (agent acceptors)."
+        },
+        "commitment_salt": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "description": "32 random bytes, base64url without padding, fresh per record. Salts acceptor_hash (Privacy Architecture §2.1). Private: never anchored."
         }
       }
     },
@@ -400,7 +405,7 @@
             },
             "acceptor_hash": {
               "type": "string",
-              "description": "SHA-256(acceptor_identifier). NOT the identifier itself."
+              "description": "Salted commitment to acceptor.identifier (Privacy Architecture §2.1). Without acceptor.commitment_salt, the unsalted v0.1 form SHA-256(JCS(identifier)), which can be reversed by guessing."
             }
           }
         }

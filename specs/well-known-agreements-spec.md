@@ -248,7 +248,7 @@ See companion spec: [Agreement Privacy Architecture v0.1](./agreement-privacy-ar
 Key principles:
 
 - **Directory is public; acceptance records are private.** The `.well-known/agreements.json` directory describes what terms a service requires. Executed acceptance records are held by the publisher and the acceptor — not published.
-- **Only hashes are anchored.** The public anchor chain receives `agreement_hash` and `acceptor_hash` (a hash of the identifier, not the identifier itself). Acceptance details never touch the chain.
+- **Only hashes are anchored.** The public anchor chain receives `agreement_hash` and `acceptor_hash`, a salted commitment to the identifier whose salt stays in the private record (Privacy Architecture §2.1). Acceptance details never touch the chain.
 - **Selective disclosure via Merkle proofs** is available for sensitive agreements (see Privacy Architecture spec).
 
 ## 13. Security Considerations

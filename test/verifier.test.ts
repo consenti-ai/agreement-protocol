@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { webcrypto } from 'node:crypto';
+import { createHash, webcrypto } from 'node:crypto';
 import {
   canonicalize,
   sha256,
@@ -76,6 +76,28 @@ test('computeAcceptorHash hashes the canonicalized identifier', () => {
   assert.equal(computeAcceptorHash(id), sha256(canonicalize(id)));
 });
 
+test('salted computeAcceptorHash follows Privacy Architecture §2.1', () => {
+  const id = { type: 'email', value: 'a@example.com' };
+  const saltBytes = Buffer.alloc(32, 7);
+  const salt = saltBytes.toString('base64url');
+  const expected = createHash('sha256')
+    .update('consenti/commitment/v1', 'utf8')
+    .update(Buffer.from([0]))
+    .update(saltBytes)
+    .update(canonicalize(id), 'utf8')
+    .digest('hex');
+  assert.equal(computeAcceptorHash(id, salt), expected);
+  assert.notEqual(computeAcceptorHash(id, salt), computeAcceptorHash(id));
+  const otherSalt = Buffer.alloc(32, 8).toString('base64url');
+  assert.notEqual(computeAcceptorHash(id, salt), computeAcceptorHash(id, otherSalt));
+});
+
+test('computeAcceptorHash rejects a malformed salt', () => {
+  const id = { type: 'email', value: 'a@example.com' };
+  assert.throws(() => computeAcceptorHash(id, 'short'));
+  assert.throws(() => computeAcceptorHash(id, Buffer.alloc(16).toString('base64url')));
+});
+
 // ─── verify() ────────────────────────────────────────────────────────────────
 
 test('verify: EXISTENCE level requires an anchorProvider', async () => {
@@ -108,6 +130,52 @@ test('verify: ACCEPTANCE_PROOF succeeds against a matching anchor', async () => 
   const result = await verify(record, { level: VerificationLevel.ACCEPTANCE_PROOF, anchorProvider });
   assert.equal(result.valid, true);
   assert.equal(result.acceptor, 'a@example.com');
+});
+
+function anchorFor(record: AcceptanceRecord, acceptorHash: string): AnchorProvider {
+  const agreementHash = computeAgreementHash(record);
+  return {
+    name: 'test',
+    async resolve() {
+      return {
+        agreement_hash: agreementHash,
+        acceptor_hash: `sha256:${acceptorHash}`,
+        anchored_at: '2026-04-16T09:17:05Z',
+        transaction_ref: 'tx1',
+      };
+    },
+  };
+}
+
+test('verify: salted acceptor_hash verifies with no unsalted warning', async () => {
+  const salt = Buffer.alloc(32, 3).toString('base64url');
+  const record = baseRecord();
+  record.acceptor = { ...record.acceptor, commitment_salt: salt };
+  const anchorProvider = anchorFor(record, computeAcceptorHash(record.acceptor.identifier, salt));
+  const result = await verify(record, { level: VerificationLevel.ACCEPTANCE_PROOF, anchorProvider });
+  assert.equal(result.valid, true, result.errors.join('; '));
+  assert.ok(!result.warnings.some((w) => /unsalted/.test(w)));
+});
+
+test('verify: unsalted acceptor_hash still verifies but warns', async () => {
+  const record = baseRecord();
+  const anchorProvider = anchorFor(record, computeAcceptorHash(record.acceptor.identifier));
+  const result = await verify(record, { level: VerificationLevel.ACCEPTANCE_PROOF, anchorProvider });
+  assert.equal(result.valid, true, result.errors.join('; '));
+  assert.ok(result.warnings.some((w) => /unsalted/.test(w)));
+});
+
+test('verify: salted acceptor_hash fails when the identifier is swapped', async () => {
+  const salt = Buffer.alloc(32, 3).toString('base64url');
+  const record = baseRecord();
+  record.acceptor = { ...record.acceptor, commitment_salt: salt };
+  const hashForOther = computeAcceptorHash({ type: 'email', value: 'b@example.com' }, salt);
+  const result = await verify(record, {
+    level: VerificationLevel.ACCEPTANCE_PROOF,
+    anchorProvider: anchorFor(record, hashForOther),
+  });
+  assert.equal(result.valid, false);
+  assert.ok(result.errors.some((e) => /Acceptor hash mismatch/.test(e)));
 });
 
 test('verify: flags a malformed accepted_at instead of silently passing', async () => {
